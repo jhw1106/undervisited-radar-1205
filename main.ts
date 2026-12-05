@@ -24,7 +24,10 @@
 //      have 2-4 breakouts, normal 4-8, viral 11-18; over-long lists dilute
 //      the rank-weighted score, so the list is cut to that estimate.
 // Deterministic: no randomness, no clock, no network. Reads /input/<id>.in,
-// writes /output/<id>.out (or argv paths when given).
+// writes /output/<id>.out (or argv paths when given). The mount paths come
+// from MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR when set (the process driver
+// passes the host directories there; in the container they are /input and
+// /output).
 
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync } from "node:fs";
 
@@ -166,7 +169,12 @@ function features(g: Game, drift: number): Record<string, number> {
 }
 
 function main(): void {
-  // Locate the case: argv paths win, else the single *.in file under /input.
+  // Locate the case: argv paths win, else the single *.in file under the
+  // input mount. The mount's path comes from MAKEFUN_INPUT_DIR (the process
+  // driver passes the host directory there; in the container it is /input),
+  // falling back to /input, and likewise MAKEFUN_OUTPUT_DIR / /output.
+  const inputDir = process.env.MAKEFUN_INPUT_DIR ?? "/input";
+  const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
   let inPath = "";
   let outPath = "";
   const args = process.argv.slice(2);
@@ -174,14 +182,16 @@ function main(): void {
     inPath = args[0];
     outPath = args[1];
   } else {
-    const names = readdirSync("/input").filter((f) => f.endsWith(".in")).sort();
+    const names = existsSync(inputDir)
+      ? readdirSync(inputDir).filter((f) => f.endsWith(".in")).sort()
+      : [];
     if (names.length === 0) {
-      mkdirSync("/output", { recursive: true });
-      writeFileSync("/output/answer.out", JSON.stringify({ ranked: [] }));
+      mkdirSync(outputDir, { recursive: true });
+      writeFileSync(outputDir + "/answer.out", JSON.stringify({ ranked: [] }));
       return;
     }
-    inPath = "/input/" + names[0];
-    outPath = "/output/" + names[0].replace(/\.in$/, ".out");
+    inPath = inputDir + "/" + names[0];
+    outPath = outputDir + "/" + names[0].replace(/\.in$/, ".out");
   }
   const snap = JSON.parse(readFileSync(inPath, "utf8"));
   const games: Game[] = (snap.games ?? []).map((g: any) => ({
